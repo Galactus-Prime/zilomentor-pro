@@ -61,7 +61,9 @@ class Icomoon extends Icon_Set_Base {
 
 	protected function get_prefix() {
 		if ( false !== $this->get_modern_project_file() ) {
-			return 'zmp-' . $this->get_name() . '-';
+			// Each published pack has a unique directory. Use that same identity
+			// for its glyph classes and font family to avoid pack collisions.
+			return 'zmp-' . ( $this->dir_name ?: $this->get_name() ) . '-';
 		}
 		$config = $this->get_json();
 		if ( ! isset( $config->preferences->fontPref->prefix ) ) {
@@ -211,7 +213,7 @@ class Icomoon extends Icon_Set_Base {
 				$src[] = 'url("fonts/' . $available[ $ext ] . '") format("' . $format[1] . '")';
 			}
 		}
-		$family = 'zmp-' . $this->get_name();
+		$family = 'zmp-' . ( $this->dir_name ?: $this->get_name() );
 		$prefix = $this->get_prefix();
 		$css = '@font-face{font-family:"' . $family . '";src:' . implode( ',', $src )
 			. ';font-weight:normal;font-style:normal;font-display:block;}' . "\n"
