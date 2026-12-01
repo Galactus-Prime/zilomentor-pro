@@ -686,8 +686,8 @@ add_action( 'init', function () {
                    f"wp-content/plugins/{plugin_folder}/tests/runtime_genuine_icomoon_export.php",
                    environment={"ZMP_ISOLATED_QA": "yes"})
             require(record("genuine modern IcoMoon archive extraction import and deletion",
-                           p.returncode == 0 and p.stdout.count("PASS ") == 6,
-                           {"exit": p.returncode, "checks": p.stdout.strip().splitlines()[:6]}),
+                           p.returncode == 0 and p.stdout.count("PASS ") == 7,
+                           {"exit": p.returncode, "checks": p.stdout.strip().splitlines()[:7]}),
                     "Genuine modern IcoMoon archive test failed: " + (p.stdout + p.stderr)[-1600:])
 
         if args.genuine_fontello_zip is not None:
