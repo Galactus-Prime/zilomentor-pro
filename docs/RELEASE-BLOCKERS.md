@@ -1,5 +1,25 @@
 # ZiloMentor Pro release gates and remaining blockers
 
+### 1 December 2026: genuine modern IcoMoon runtime acceptance
+
+Recovered the durable private run log from the 27 November rerun.
+Exact source `da2d9a1ae953e34a8ed2a53d69ca4e60c5976a30` passed
+30/30 disposable WordPress runtime observations (exit 0). All six
+genuine modern IcoMoon assertions passed: ZIP extraction, actual
+importer configuration, generated glyph CSS and existing font fallback,
+omission of unrelated formats/demo, attachment creation and scoped
+deletion. All seven genuine Fontello assertions also passed. Disposable
+site, database and network cleanup confirmed. This is runtime-only
+evidence, not modern IcoMoon browser certification.
+
+The full suite on exact source `3288056ff225320fc54a9f3aced5ffdee2e7a978`
+was launched with both pinned exports, Chromium desktop/mobile, genuine
+Form format fixtures and disposable Apache/Nginx checks. The result is
+pending. Its private evidence log uses the
+`/var/tmp/zmp-both-icon-browser-evidence-*/run.log` pattern.
+No production changes, signed release or external payment.
+
+
 ### 27 November 2026: modern IcoMoon browser QA and durable evidence
 
 The earlier modern IcoMoon runtime job notification expired before its
