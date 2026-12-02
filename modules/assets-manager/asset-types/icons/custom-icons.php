@@ -39,7 +39,8 @@ class Custom_Icons extends  Assets_Base {
 	}
 
 	public static function get_icon_set_config( $id ) {
-		return get_post_meta( $id, self::META_KEY, true );
+		$value = get_post_meta( $id, self::META_KEY, true );
+		return is_string( $value ) ? $value : '';
 	}
 
 	public function render_metabox( $post ) {
@@ -110,7 +111,7 @@ class Custom_Icons extends  Assets_Base {
 		}
 
 		// Check if our nonce is set.
-		if ( ! isset( $_POST[ Icons_Manager::CPT . '_nonce' ] ) ) {
+		if ( ! isset( $_POST[ Icons_Manager::CPT . '_nonce' ] ) || ! is_string( $_POST[ Icons_Manager::CPT . '_nonce' ] ) ) {
 			return $post_id;
 		}
 
@@ -123,20 +124,46 @@ class Custom_Icons extends  Assets_Base {
 		}
 
 		if ( ! isset( $_POST[ self::META_KEY ] ) ) {
+			self::clear_icon_list_option();
 			return delete_post_meta( $post_id, self::META_KEY );
 		}
 
-		// PHPCS - It will be sanitized in the next line.
-		$json = json_decode( stripslashes_deep( $_POST[ self::META_KEY ] ), true ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		// Ignore malformed submissions rather than replacing a working icon set.
+		$json = self::decode_icon_config( is_string( $_POST[ self::META_KEY ] ) ? wp_unslash( $_POST[ self::META_KEY ] ) : null ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( null === $json ) {
+			return $post_id;
+		}
 		foreach ( $json as $property => $value ) {
 			$json[ $property ] = $this->sanitize_text_field_recursive( $value );
 		}
 
-		// All good save the files array
-		update_post_meta( $post_id, self::META_KEY, json_encode( $json ) );
+		if ( ! self::is_icon_config_shape( $json ) ) {
+			return $post_id;
+		}
+		// All good save the files array.
+		update_post_meta( $post_id, self::META_KEY, wp_slash( wp_json_encode( $json ) ) );
 
 		// Force refresh of list in Options Table
 		self::clear_icon_list_option();
+	}
+
+	/**
+	 * A corrupt/imported post or cache entry must not break all icon libraries.
+	 * This checks structure only; archive/public-asset checks are separate.
+	 */
+	private static function is_icon_config_shape( $config ) {
+		return is_array( $config )
+			&& isset( $config['name'], $config['prefix'] )
+			&& is_string( $config['name'] ) && '' !== trim( $config['name'] )
+			&& is_string( $config['prefix'] ) && '' !== trim( $config['prefix'] );
+	}
+
+	private static function decode_icon_config( $value ) {
+		if ( ! is_string( $value ) || strlen( $value ) > 8 * 1024 * 1024 ) {
+			return null;
+		}
+		$config = json_decode( $value, true );
+		return self::is_icon_config_shape( $config ) ? $config : null;
 	}
 
 	public static function get_supported_icon_sets() {
@@ -170,7 +197,10 @@ class Custom_Icons extends  Assets_Base {
 		] );
 		$custom_icon_sets = [];
 		foreach ( $icons->posts as $icon_set ) {
-			$set_config = json_decode( self::get_icon_set_config( $icon_set->ID ), true );
+			$set_config = self::decode_icon_config( self::get_icon_set_config( $icon_set->ID ) );
+			if ( null === $set_config ) {
+				continue;
+			}
 			$set_config['custom_icon_post_id'] = $icon_set->ID;
 			$set_config['label'] = $icon_set->post_title;
 			$custom_icon_sets[ $set_config['name'] ] = $set_config;
@@ -551,7 +581,7 @@ class Custom_Icons extends  Assets_Base {
 
 	public static function get_custom_icons_config() {
 		$config = get_option( self::OPTION_NAME, false );
-		if ( false === $config ) {
+		if ( ! is_array( $config ) ) {
 			$icons = new \WP_Query( [
 				'post_type' => Icons_Manager::CPT,
 				'posts_per_page' => -1,
@@ -559,7 +589,10 @@ class Custom_Icons extends  Assets_Base {
 			] );
 			$config = [];
 			foreach ( $icons->posts as $icon_set ) {
-				$set_config = json_decode( self::get_icon_set_config( $icon_set->ID ), true );
+				$set_config = self::decode_icon_config( self::get_icon_set_config( $icon_set->ID ) );
+				if ( null === $set_config ) {
+					continue;
+				}
 				$set_config['custom_icon_post_id'] = $icon_set->ID;
 				$set_config['label'] = $icon_set->post_title;
 				if ( isset( $set_config['fetchJson'] ) ) {
@@ -569,7 +602,7 @@ class Custom_Icons extends  Assets_Base {
 			}
 			update_option( self::OPTION_NAME, $config );
 		}
-		return $config;
+		return array_filter( $config, [ self::class, 'is_icon_config_shape' ] );
 	}
 
 	public static function icon_set_prefix_exists( $prefix ) {
