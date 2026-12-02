@@ -42,8 +42,13 @@ const result = {};
       if(reached){
         const focusStyle=await email.evaluate(el=>{const s=getComputedStyle(el);return {focusVisible:el.matches(":focus-visible"),outline:s.outlineStyle,outlineWidth:s.outlineWidth,boxShadow:s.boxShadow};});
         checks.focusDiagnostic=focusStyle; // Computed styles are not pixel-level proof.
+        checks.emailVisibleFocus=focusStyle.focusVisible&&focusStyle.outline==="solid"&&parseFloat(focusStyle.outlineWidth)>=2;
         await page.keyboard.press("Tab");
         checks.forwardTab=await submit.evaluate(el=>document.activeElement===el);
+        checks.submitVisibleFocus=await submit.evaluate(el=>{const s=getComputedStyle(el);return el.matches(":focus-visible")&&s.outlineStyle==="solid"&&parseFloat(s.outlineWidth)>=2;});
+        await page.emulateMedia({forcedColors:"active"});
+        checks.forcedColorsFocus=await submit.evaluate(el=>{const s=getComputedStyle(el);return matchMedia("(forced-colors: active)").matches&&el.matches(":focus-visible")&&s.outlineStyle==="solid"&&parseFloat(s.outlineWidth)>=2&&s.outlineColor!=="rgba(0, 0, 0, 0)";});
+        await page.emulateMedia({forcedColors:"none"});
         await page.keyboard.press("Shift+Tab");
         checks.reverseTab=await email.evaluate(el=>document.activeElement===el);
         await page.keyboard.press("Tab");
@@ -61,6 +66,6 @@ const result = {};
   } finally {await browser.close();}
 })().catch(e=>{result.error=e.name+":"+e.message.slice(0,200);}).finally(()=>{
   console.log("ZMP_FORM_A11Y_JSON="+JSON.stringify(result));
-  const required=["pageLoaded","labelAndRequired","submitAccessible","emailKeyboardReachable","forwardTab","reverseTab","emptyRequiredRejected","invalidEmailRejected","validEmailAccepted"];
+  const required=["pageLoaded","labelAndRequired","submitAccessible","emailKeyboardReachable","forwardTab","reverseTab","emailVisibleFocus","submitVisibleFocus","forcedColorsFocus","emptyRequiredRejected","invalidEmailRejected","validEmailAccepted"];
   if(result.error||!["desktop","mobile"].every(k=>result[k]&&required.every(x=>result[k][x]===true)&&result[k].pageErrors===0&&result[k].blockedPosts===0))process.exitCode=1;
 });
