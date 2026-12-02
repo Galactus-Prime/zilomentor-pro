@@ -1,5 +1,22 @@
 # ZiloMentor Pro release gates and remaining blockers
 
+### 2 December 2026: 108/108 full integration and keyboard acceptance
+
+Exact source `1d56e34828c8c8d76830ac6cec61628dbd30ec55` passed 108/108
+full disposable WordPress integration observations (exit 0), including
+the new corrupt icon metadata regression, both genuine icon formats,
+and desktop/mobile Chromium Form keyboard/label/native validation.
+All nine targeted Form assertions passed at both viewports, zero page
+errors and zero blocked POST attempts. Private evidence:
+`/var/tmp/zmp-form-a11y-evidence-4b6vee68/run.log`.
+Disposable environment cleaned. The focused email field reported
+:focus-visible true but outline none/0px and box-shadow none at both
+viewports. This diagnostic warrants a targeted visible-focus improvement;
+it does not itself establish the absence of every possible visual focus
+cue (e.g. border color). No WCAG certification, independent audit,
+production changes, payment-provider test or signing are established.
+
+
 ### 2 December 2026: corrupt custom icon metadata runtime acceptance
 
 Exact source `423faade7b988d64e9e4cf29933bb90cabe75d20` passed
