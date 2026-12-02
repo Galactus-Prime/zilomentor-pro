@@ -1203,6 +1203,31 @@ add_action( 'init', function () {
             finally:
                 docker(["rm", "-f", browser_name], 20)
 
+        if args.frontend_playwright_image is not None:
+            form_a11y = plugins_path / plugin_folder / "tests/browser_form_keyboard_accessibility.js"
+            require(form_a11y.is_file(), "Missing keyboard Form regression")
+            form_browser = docker([
+                "run", "--rm", "--network", network, "--memory=1200m", "--cpus=2",
+                "--shm-size=128m", "-e", "NODE_PATH=/usr/lib/node_modules",
+                "-e", "ZMP_QA_FORM_PAGE=" + str(fixtures["page"]),
+                "-v", str(form_a11y) + ":/qa/form_a11y.js:ro",
+                "--entrypoint", "timeout", args.frontend_playwright_image,
+                "--signal=TERM", "--kill-after=5s", "75s", "node", "/qa/form_a11y.js",
+            ], timeout=90)
+            form_line = next((l.split("=", 1)[1] for l in form_browser.stdout.splitlines()
+                              if l.startswith("ZMP_FORM_A11Y_JSON=")), "{}")
+            form_checks = json.loads(form_line)
+            required = ("pageLoaded", "labelAndRequired", "submitAccessible",
+                        "emailKeyboardReachable", "forwardTab", "reverseTab",
+                        "emptyRequiredRejected", "invalidEmailRejected", "validEmailAccepted")
+            record("Chromium desktop/mobile Form keyboard labels and native validation",
+                   form_browser.returncode == 0 and all(
+                       all(form_checks.get(mode, {}).get(k) is True for k in required)
+                       and form_checks.get(mode, {}).get("pageErrors") == 0
+                       and form_checks.get(mode, {}).get("blockedPosts") == 0
+                       for mode in ("desktop", "mobile")),
+                   {"exit": form_browser.returncode, "checks": form_checks})
+
         # Send two synthetic form requests; no mail can leave this network.
         form_request = {
             "action": "elementor_pro_forms_send_form",
