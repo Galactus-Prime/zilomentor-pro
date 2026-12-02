@@ -1219,6 +1219,7 @@ add_action( 'init', function () {
             form_checks = json.loads(form_line)
             required = ("pageLoaded", "labelAndRequired", "submitAccessible",
                         "emailKeyboardReachable", "forwardTab", "reverseTab",
+                        "emailVisibleFocus", "submitVisibleFocus", "forcedColorsFocus",
                         "emptyRequiredRejected", "invalidEmailRejected", "validEmailAccepted")
             record("Chromium desktop/mobile Form keyboard labels and native validation",
                    form_browser.returncode == 0 and all(
