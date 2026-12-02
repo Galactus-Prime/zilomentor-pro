@@ -1,5 +1,21 @@
 # ZiloMentor Pro release gates and remaining blockers
 
+### 2 December 2026: corrupt custom icon metadata runtime acceptance
+
+Exact source `423faade7b988d64e9e4cf29933bb90cabe75d20` passed
+31/31 disposable WordPress runtime observations (exit 0). The new
+`runtime_icon_config_metadata.php` regression passed its seven assertions:
+malformed stored record omission, scalar cache recovery, invalid cache
+entry omission, existing metadata preservation on malformed submission,
+array nonce rejection, valid save/cache invalidation, and removal/cache
+invalidation. Both genuine icon export suites also passed. Disposable
+site, database and network cleaned. Private evidence:
+`/var/tmp/zmp-icon-metadata-evidence-0i2unw6b/run.log`.
+This is runtime-only evidence; 106/106 full integration remains evidence
+for the earlier exact source. Independent audit and production gates
+remain open.
+
+
 ### 2 December 2026: 106/106 combined full integration acceptance
 
 Exact source `2ff060e387722069d4fe54ddb128cf7a73722d0a` passed
