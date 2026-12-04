@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "project": "zilomentor-pro",
+  "lanes": [
+    "source",
+    "unit",
+    "frontend",
+    "backend",
+    "integration",
+    "browser",
+    "security",
+    "package",
+    "manual"
+  ],
+  "rules": [
+    {
+      "prefixes": [
+        "assets/"
+      ],
+      "lanes": [
+        "source",
+        "frontend",
+        "browser"
+      ]
+    },
+    {
+      "prefixes": [
+        "base/",
+        "core/",
+        "modules/",
+        "plugin.php",
+        "pro-elements.php",
+        "updater/"
+      ],
+      "lanes": [
+        "source",
+        "unit",
+        "backend",
+        "integration",
+        "browser",
+        "security"
+      ]
+    }
+  ]
+}

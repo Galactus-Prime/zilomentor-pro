@@ -1,0 +1,189 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { planChanges } from "./qa-plan-core.mjs";
+const profile = {
+  "version": 1,
+  "project": "fixture",
+  "lanes": [
+    "unit",
+    "frontend",
+    "backend",
+    "browser",
+    "security"
+  ],
+  "rules": [
+    {
+      "prefixes": [
+        "src/"
+      ],
+      "lanes": [
+        "unit",
+        "frontend",
+        "browser"
+      ]
+    },
+    {
+      "prefixes": [
+        "server/"
+      ],
+      "lanes": [
+        "unit",
+        "backend",
+        "security"
+      ]
+    }
+  ]
+};
+const cases = [
+  [
+    [],
+    "no-diff",
+    []
+  ],
+  [
+    [
+      "README.md",
+      "docs/guide.md"
+    ],
+    "documentation-review",
+    []
+  ],
+  [
+    [
+      "src/view.ts"
+    ],
+    "targeted-development-review",
+    [
+      "unit",
+      "frontend",
+      "browser"
+    ]
+  ],
+  [
+    [
+      "src/view.ts",
+      "server/route.ts"
+    ],
+    "targeted-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "src/auth.ts"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "package-lock.json"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "docs/ops/launcher.sh"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "unknown.bin"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "../src/view.ts"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "src\\view.ts"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "src/view.ts",
+      "server/deleted.ts"
+    ],
+    "targeted-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ],
+  [
+    [
+      "AGENTS.md"
+    ],
+    "full-development-review",
+    [
+      "unit",
+      "frontend",
+      "backend",
+      "browser",
+      "security"
+    ]
+  ]
+];
+for (const [paths,mode,lanes] of cases) test(JSON.stringify(paths),()=>{
+  const result=planChanges(profile,paths);
+  assert.equal(result.mode,mode);
+  assert.deepEqual(result.suggestedLanes,lanes);
+  assert.equal(result.fullReleaseGateRequired,true);
+  assert.equal(result.executionAuthorized,false);
+});
+test("malformed profile cannot select arbitrary lanes",()=>assert.throws(()=>planChanges({...profile,rules:[{prefixes:["src/"],lanes:["not-a-lane"]}]},["src/x"])));
