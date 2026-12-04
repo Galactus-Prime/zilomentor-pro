@@ -39,7 +39,8 @@ class Custom_Icons extends  Assets_Base {
 	}
 
 	public static function get_icon_set_config( $id ) {
-		return get_post_meta( $id, self::META_KEY, true );
+		$value = get_post_meta( $id, self::META_KEY, true );
+		return is_string( $value ) ? $value : '';
 	}
 
 	public function render_metabox( $post ) {
@@ -110,7 +111,7 @@ class Custom_Icons extends  Assets_Base {
 		}
 
 		// Check if our nonce is set.
-		if ( ! isset( $_POST[ Icons_Manager::CPT . '_nonce' ] ) ) {
+		if ( ! isset( $_POST[ Icons_Manager::CPT . '_nonce' ] ) || ! is_string( $_POST[ Icons_Manager::CPT . '_nonce' ] ) ) {
 			return $post_id;
 		}
 
@@ -123,20 +124,46 @@ class Custom_Icons extends  Assets_Base {
 		}
 
 		if ( ! isset( $_POST[ self::META_KEY ] ) ) {
+			self::clear_icon_list_option();
 			return delete_post_meta( $post_id, self::META_KEY );
 		}
 
-		// PHPCS - It will be sanitized in the next line.
-		$json = json_decode( stripslashes_deep( $_POST[ self::META_KEY ] ), true ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		// Ignore malformed submissions rather than replacing a working icon set.
+		$json = self::decode_icon_config( is_string( $_POST[ self::META_KEY ] ) ? wp_unslash( $_POST[ self::META_KEY ] ) : null ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( null === $json ) {
+			return $post_id;
+		}
 		foreach ( $json as $property => $value ) {
 			$json[ $property ] = $this->sanitize_text_field_recursive( $value );
 		}
 
-		// All good save the files array
-		update_post_meta( $post_id, self::META_KEY, json_encode( $json ) );
+		if ( ! self::is_icon_config_shape( $json ) ) {
+			return $post_id;
+		}
+		// All good save the files array.
+		update_post_meta( $post_id, self::META_KEY, wp_slash( wp_json_encode( $json ) ) );
 
 		// Force refresh of list in Options Table
 		self::clear_icon_list_option();
+	}
+
+	/**
+	 * A corrupt/imported post or cache entry must not break all icon libraries.
+	 * This checks structure only; archive/public-asset checks are separate.
+	 */
+	private static function is_icon_config_shape( $config ) {
+		return is_array( $config )
+			&& isset( $config['name'], $config['prefix'] )
+			&& is_string( $config['name'] ) && '' !== trim( $config['name'] )
+			&& is_string( $config['prefix'] ) && '' !== trim( $config['prefix'] );
+	}
+
+	private static function decode_icon_config( $value ) {
+		if ( ! is_string( $value ) || strlen( $value ) > 8 * 1024 * 1024 ) {
+			return null;
+		}
+		$config = json_decode( $value, true );
+		return self::is_icon_config_shape( $config ) ? $config : null;
 	}
 
 	public static function get_supported_icon_sets() {
@@ -170,7 +197,10 @@ class Custom_Icons extends  Assets_Base {
 		] );
 		$custom_icon_sets = [];
 		foreach ( $icons->posts as $icon_set ) {
-			$set_config = json_decode( self::get_icon_set_config( $icon_set->ID ), true );
+			$set_config = self::decode_icon_config( self::get_icon_set_config( $icon_set->ID ) );
+			if ( null === $set_config ) {
+				continue;
+			}
 			$set_config['custom_icon_post_id'] = $icon_set->ID;
 			$set_config['label'] = $icon_set->post_title;
 			$custom_icon_sets[ $set_config['name'] ] = $set_config;
@@ -193,26 +223,41 @@ class Custom_Icons extends  Assets_Base {
 
 	private function upload() {
 		$file = Utils::_unstable_get_super_global_value( $_FILES, 'zip_upload' );
-		$filename = $file['name'];
-		$ext = pathinfo( $filename, PATHINFO_EXTENSION );
+		if ( ! is_array( $file ) || ! isset( $file['name'], $file['tmp_name'], $file['error'] )
+			|| ! is_string( $file['name'] ) || ! is_string( $file['tmp_name'] )
+			|| UPLOAD_ERR_OK !== (int) $file['error'] ) {
+			return new \WP_Error( 'upload_error', esc_html__( 'Could not upload the ZIP file.', 'elementor-pro' ) );
+		}
+
+		$ext = strtolower( pathinfo( $file['name'], PATHINFO_EXTENSION ) );
 		if ( 'zip' !== $ext ) {
-			unlink( $filename );
+			// The client-provided name is NOT a server path: never unlink it.
 			return new \WP_Error( 'unsupported_file', esc_html__( 'Only zip files are allowed', 'elementor-pro' ) );
 		}
+
 		if ( ! function_exists( 'wp_handle_upload' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
 		}
-		// Handler upload archive file.
+
 		$upload_result = wp_handle_upload( $file, [ 'test_form' => false ] );
-		if ( isset( $upload_result['error'] ) ) {
-			unlink( $filename );
-			return new \WP_Error( 'upload_error', $upload_result['error'] );
+		if ( ! is_array( $upload_result ) || isset( $upload_result['error'] ) ) {
+			// PHP/WordPress owns and cleans the temporary upload; never delete a submitted filename.
+			$message = is_array( $upload_result ) && isset( $upload_result['error'] )
+				? $upload_result['error']
+				: esc_html__( 'Could not upload the ZIP file.', 'elementor-pro' );
+			return new \WP_Error( 'upload_error', $message );
 		}
+
 		return $upload_result['file'];
 	}
 
 	private function extract_zip( $file, $to ) {
-		// TODO: Move to core as a util.
+		// Icon ZIPs are admin-provided but may still be corrupted or untrusted.
+		// Inspect the central directory before extracting any bytes to disk.
+		$max_archive_bytes = 32 * 1024 * 1024;
+		$max_expanded_bytes = 128 * 1024 * 1024;
+		$max_entry_bytes = 64 * 1024 * 1024;
+		$max_entries = 4096;
 		$valid_field_types = [
 			'css',
 			'eot',
@@ -226,46 +271,81 @@ class Custom_Icons extends  Assets_Base {
 			'woff2',
 		];
 
+		if ( ! class_exists( '\ZipArchive' ) || ! is_file( $file )
+			|| false === filesize( $file ) || filesize( $file ) > $max_archive_bytes ) {
+			@unlink( $file );
+			return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Invalid or oversized icon ZIP file.', 'elementor-pro' ) );
+		}
+
 		$zip = new \ZipArchive();
-
-		$zip->open( $file );
-
-		$valid_entries = [];
-
-		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-		for ( $i = 0; $i < $zip->numFiles; $i++ ) {
-			$zipped_file_name = $zip->getNameIndex( $i );
-			$dirname = pathinfo( $zipped_file_name, PATHINFO_DIRNAME );
-
-			// Skip the OS X-created __MACOSX directory.
-			if ( '__MACOSX/' === substr( $dirname, 0, 9 ) ) {
-				continue;
-			}
-
-			$zipped_extension = pathinfo( $zipped_file_name, PATHINFO_EXTENSION );
-			// Skip files with transversal paths.
-			if ( strpos( $zipped_file_name, '..' ) !== false ) {
-				continue;
-			}
-
-			if ( in_array( $zipped_extension, $valid_field_types, true ) ) {
-				$valid_entries[] = $zipped_file_name;
-			}
+		if ( true !== $zip->open( $file, \ZipArchive::RDONLY ) ) {
+			@unlink( $file );
+			return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Could not open the icon ZIP file.', 'elementor-pro' ) );
 		}
 
-		$unzip_result = false;
+		try {
+			if ( $zip->numFiles < 1 || $zip->numFiles > $max_entries ) {
+				return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Icon ZIP contains too many entries.', 'elementor-pro' ) );
+			}
 
-		if ( ! empty( $valid_entries ) ) {
-			$unzip_result = $zip->extractTo( $to, $valid_entries );
+			$valid_entries = [];
+			$total_expanded = 0;
+
+			for ( $i = 0; $i < $zip->numFiles; $i++ ) {
+				$stat = $zip->statIndex( $i );
+				if ( ! is_array( $stat ) || ! isset( $stat['name'], $stat['size'], $stat['comp_size'] ) ) {
+					return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Invalid icon ZIP entry.', 'elementor-pro' ) );
+				}
+
+				$name = $stat['name'];
+				$size = $stat['size'];
+				$compressed = $stat['comp_size'];
+				if ( ! is_string( $name ) || '' === $name || strlen( $name ) > 512
+					|| ! is_int( $size ) || ! is_int( $compressed ) || $size < 0 || $compressed < 0
+					|| $size > $max_entry_bytes || $total_expanded > $max_expanded_bytes - $size
+					|| ( $size > 1024 * 1024 && $size > 500 * max( 1, $compressed ) ) ) {
+					return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Unsafe or oversized icon ZIP entry.', 'elementor-pro' ) );
+				}
+				$total_expanded += $size;
+
+				// Reject traversal, absolute paths, Windows paths and archive symlinks.
+				if ( '/' === $name[0] || false !== strpos( $name, '\\' )
+					|| preg_match( '~^[A-Za-z]:|(?:^|/)\.{1,2}(?:/|$)|//~', $name ) ) {
+					return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Unsafe icon ZIP path.', 'elementor-pro' ) );
+				}
+				$opsys = 0;
+				$external_attributes = 0;
+				if ( $zip->getExternalAttributesIndex( $i, $opsys, $external_attributes )
+					&& 3 === $opsys && 0120000 === ( ( $external_attributes >> 16 ) & 0170000 ) ) {
+					return new \WP_Error( 'invalid_icon_archive', esc_html__( 'ZIP symlinks are not supported.', 'elementor-pro' ) );
+				}
+
+				// Apache can interpret dangerous intermediate suffixes, for example
+				// icon.php.css. Never extract executable multi-extension names.
+				if ( preg_match( '~\.(?:php[0-9]*|phtml?|pht|phar|cgi|pl|py|rb|jsp|aspx?|shtml)(?:\.|$)~i', $name ) ) {
+					return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Executable files are not permitted in icon ZIPs.', 'elementor-pro' ) );
+				}
+
+				// Ignore ancillary files that have no part in the icon set.
+				if ( 0 === strpos( $name, '__MACOSX/' ) || '/' === substr( $name, -1 ) ) {
+					continue;
+				}
+
+				$extension = strtolower( pathinfo( $name, PATHINFO_EXTENSION ) );
+				if ( in_array( $extension, $valid_field_types, true ) ) {
+					$valid_entries[] = $name;
+				}
+			}
+
+			if ( ! $valid_entries || ! $zip->extractTo( $to, $valid_entries ) ) {
+				return new \WP_Error( 'invalid_icon_archive', esc_html__( 'Could not unzip or empty archive.', 'elementor-pro' ) );
+			}
+
+			return true;
+		} finally {
+			$zip->close();
+			@unlink( $file );
 		}
-
-		if ( ! $unzip_result ) {
-			$unzip_result = new \WP_Error( 'error', esc_html__( 'Could not unzip or empty archive.', 'elementor-pro' ) );
-		}
-
-		@unlink( $file );
-
-		return $unzip_result; // TRUE | WP_Error instance.
 	}
 
 	private function upload_and_extract_zip() {
@@ -335,8 +415,26 @@ class Custom_Icons extends  Assets_Base {
 				return $name_validation;
 			}
 			$icon_set_handler->handle_new_icon_set();
+			// A ZIP containing the expected filenames may still have malformed
+			// stylesheet/JSON data. Reject it before publishing public files,
+			// instead of allowing count(false) or invalid generated CSS paths.
+			if ( $icon_set_handler instanceof IconSets\Icon_Set_Base ) {
+				$contents_validation = $icon_set_handler->validate_icon_contents();
+				if ( is_wp_error( $contents_validation ) ) {
+					self::get_wp_filesystem()->rmdir( $results['extracted_to'], true );
+					return $contents_validation;
+				}
+				$asset_validation = $icon_set_handler->validate_public_icon_assets();
+				if ( is_wp_error( $asset_validation ) ) {
+					self::get_wp_filesystem()->rmdir( $results['extracted_to'], true );
+					return $asset_validation;
+				}
+			}
 			$icon_set_handler->move_files( $this->current_post_id );
 			$config = $icon_set_handler->build_config();
+			if ( is_wp_error( $config ) ) {
+				return $config;
+			}
 
 			// Notify about duplicate prefix
 			if ( self::icon_set_prefix_exists( $config['prefix'] ) ) {
@@ -347,6 +445,41 @@ class Custom_Icons extends  Assets_Base {
 			];
 		}
 		return new \WP_Error( 'unsupported_zip_format', esc_html__( 'The zip file provided is not supported!', 'elementor-pro' ) );
+	}
+
+	/**
+	 * Check a saved icon-set directory before any recursive deletion.
+	 * Import metadata may have originated on another site. Never trust it as
+	 * an arbitrary filesystem path, and never remove the shared icon root.
+	 *
+	 * @param mixed $path Potential icon set directory from post meta.
+	 */
+	public static function is_safe_icon_set_directory( $path ): bool {
+		if ( ! is_string( $path ) || '' === $path || is_link( rtrim( $path, '/\\' ) ) ) {
+			return false;
+		}
+
+		$uploads = wp_upload_dir( null, false );
+		if ( ! empty( $uploads['error'] ) || empty( $uploads['basedir'] ) ) {
+			return false;
+		}
+
+		$root_path = apply_filters(
+			'elementor_pro/icons_manager/custom_icons/dir',
+			trailingslashit( $uploads['basedir'] ) . 'elementor/custom-icons'
+		);
+
+		if ( ! is_string( $root_path ) || '' === $root_path ) {
+			return false;
+		}
+
+		$root = realpath( $root_path );
+		$target = realpath( $path );
+		// The icon importer creates one direct child directory per set.
+		// This also excludes the shared root, uploads root and sibling files.
+		return false !== $root && false !== $target
+			&& is_dir( $target )
+			&& dirname( $target ) === $root;
 	}
 
 	public function handle_delete_icon_set( $post_id ) {
@@ -363,7 +496,7 @@ class Custom_Icons extends  Assets_Base {
 
 		// remove icon set assets directory
 		$icon_set_dir = get_post_meta( $post_id, '_elementor_icon_set_path', true );
-		if ( ! empty( $icon_set_dir ) && is_dir( $icon_set_dir ) ) {
+		if ( self::is_safe_icon_set_directory( $icon_set_dir ) ) {
 			$this::get_wp_filesystem()->rmdir( $icon_set_dir, true );
 		}
 
@@ -448,7 +581,7 @@ class Custom_Icons extends  Assets_Base {
 
 	public static function get_custom_icons_config() {
 		$config = get_option( self::OPTION_NAME, false );
-		if ( false === $config ) {
+		if ( ! is_array( $config ) ) {
 			$icons = new \WP_Query( [
 				'post_type' => Icons_Manager::CPT,
 				'posts_per_page' => -1,
@@ -456,7 +589,10 @@ class Custom_Icons extends  Assets_Base {
 			] );
 			$config = [];
 			foreach ( $icons->posts as $icon_set ) {
-				$set_config = json_decode( self::get_icon_set_config( $icon_set->ID ), true );
+				$set_config = self::decode_icon_config( self::get_icon_set_config( $icon_set->ID ) );
+				if ( null === $set_config ) {
+					continue;
+				}
 				$set_config['custom_icon_post_id'] = $icon_set->ID;
 				$set_config['label'] = $icon_set->post_title;
 				if ( isset( $set_config['fetchJson'] ) ) {
@@ -466,7 +602,7 @@ class Custom_Icons extends  Assets_Base {
 			}
 			update_option( self::OPTION_NAME, $config );
 		}
-		return $config;
+		return array_filter( $config, [ self::class, 'is_icon_config_shape' ] );
 	}
 
 	public static function icon_set_prefix_exists( $prefix ) {
